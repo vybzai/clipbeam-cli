@@ -60,12 +60,44 @@ type resolvedTarget struct {
 	peerPort      uint16 // tailscale only: the peer's /clip port (config.Port, default 8787)
 }
 
+// transport preference values for --transport on send/shot/msg/push. "" keeps the
+// address-driven default; the others force or auto-select a tier (PLAN §5.1/§5.2/§5.5).
+const (
+	transportAuto      = "auto"
+	transportSSH       = "ssh"
+	transportTailscale = "tailscale"
+)
+
+// validTransport reports whether t is an accepted --transport value ("" = unset/default).
+func validTransport(t string) bool {
+	switch t {
+	case "", transportAuto, transportSSH, transportTailscale:
+		return true
+	}
+	return false
+}
+
 // resolveTarget resolves a target spec (or the default alias when empty) into a
-// transport-tagged target (PLAN §5.1/§5.2/§5.5). The precedence: a saved alias name →
-// its stored transport; a literal tailnet 100.x (or a name resolving via tailscale
-// status) → Tier-1 Tailscale; otherwise → Tier-0 SSH (user@host[:port]). A missing
-// default alias with no explicit spec is a config error (no peer paired).
-func resolveTarget(spec string) (resolvedTarget, error) {
+// transport-tagged target, applying the --transport preference (PLAN §5.1/§5.2/§5.5):
+//
+//   - ""        address-driven default (UNCHANGED): a saved alias's stored transport →
+//     a literal tailnet 100.x / name resolving via `tailscale status` → Tier-1 Tailscale
+//     → otherwise Tier-0 SSH (user@host[:port]).
+//   - auto      prefer Tailscale when the peer is on the tailnet, a shared token exists,
+//     AND its /health answers ok==true; otherwise fall back to daemonless SSH. It never
+//     sends unauthenticated and never errors solely because the upgrade is unavailable
+//     (it silently downgrades) — UNLESS there is no SSH identity to fall back to, in
+//     which case it surfaces the same hard error a forced --transport tailscale would.
+//   - ssh       force Tier-0 daemonless SSH (no token, no probe).
+//   - tailscale force Tier-1 /clip (token REQUIRED; no silent SSH fallback).
+//
+// LookupSpec matches a literal user@host[:port] / bare host against a saved SSH alias's
+// recorded host, so re-using the SAME spec passed to `clipbeam setup` resolves the
+// recorded remoteBinPath instead of a bare `clipbeam ingest` (127).
+func resolveTarget(o out, spec, transport string) (resolvedTarget, error) {
+	if !validTransport(transport) {
+		return resolvedTarget{}, usageError("--transport must be auto, ssh, or tailscale (got %q)", transport)
+	}
 	p, err := config.Resolve()
 	if err != nil {
 		return resolvedTarget{}, configError("%v", err)
@@ -76,41 +108,140 @@ func resolveTarget(spec string) (resolvedTarget, error) {
 		return resolvedTarget{}, configError("%v", err)
 	}
 
-	// An empty spec uses the default alias; a non-empty spec may name a saved alias OR
-	// be a literal user@host[:port] / tailnet address. LookupSpec also matches a literal
-	// user@host[:port] / bare host against a saved SSH alias's recorded host, so re-using
-	// the SAME spec passed to `clipbeam setup` resolves the recorded remoteBinPath (fix
-	// [D] completeness) instead of falling through to a bare `clipbeam ingest` (127).
 	if alias, ok := aliases.LookupSpec(spec); ok {
-		if alias.Transport == "tailscale" {
-			return tailscaleResolvedTarget(alias.PeerIP, cfg)
-		}
-		t, terr := sshx.ResolveTarget(aliasSpec(alias))
-		if terr != nil {
-			return resolvedTarget{}, resolveErr(terr)
-		}
-		return resolvedTarget{target: t, remoteBinPath: alias.RemoteBinPath, transport: "ssh"}, nil
+		return resolveAliasTarget(o, alias, cfg, transport)
 	}
 	if spec == "" {
 		return resolvedTarget{}, configError("no target given and no default alias; run `clipbeam setup user@host` first")
 	}
+	return resolveLiteralTarget(o, spec, cfg, transport)
+}
 
-	// A literal tailnet target (100.x) or a name resolving via `tailscale status` is a
-	// Tier-1 Tailscale target (PLAN §5.5 step 5), UNLESS the spec carries a user@ or a
-	// :port (an explicit SSH form). A bare token is probed against tailscale.
-	if ip, ok := tailscaleTargetIP(spec); ok {
+// resolveAliasTarget applies the transport preference to a saved alias.
+func resolveAliasTarget(o out, alias config.Alias, cfg config.Config, transport string) (resolvedTarget, error) {
+	sshRT, hasSSH, sshErr := sshTargetFromAlias(alias)
+	switch transport {
+	case "":
+		if alias.Transport == "tailscale" {
+			return tailscaleResolvedTarget(alias.PeerIP, cfg)
+		}
+		if sshErr != nil {
+			return resolvedTarget{}, sshErr
+		}
+		return sshRT, nil
+	case transportSSH:
+		if !hasSSH {
+			return resolvedTarget{}, configError("target %q has no SSH identity; cannot force --transport ssh", aliasLabel(alias))
+		}
+		if sshErr != nil {
+			return resolvedTarget{}, sshErr
+		}
+		return sshRT, nil
+	case transportTailscale:
+		ip := alias.PeerIP
+		if ip == "" {
+			ip, _ = resolvePeer(aliasHost(alias))
+		}
 		return tailscaleResolvedTarget(ip, cfg)
+	default: // transportAuto
+		ip := alias.PeerIP
+		if ip == "" && hasSSH {
+			ip, _ = resolvePeer(aliasHost(alias))
+		}
+		return autoResolve(o, sshRT, hasSSH, sshErr, ip, cfg)
 	}
+}
 
-	// Literal spec: resolve via ssh_config. The remote bin path is unknown for an
-	// unpaired literal target, so the daemonless push uses a bare `clipbeam ingest`
-	// (documented to frequently fail under a minimal non-login PATH); callers should
-	// prefer a saved alias.
+// resolveLiteralTarget applies the transport preference to a literal spec (user@host,
+// host:port, a bare tailnet name, or a literal 100.x).
+func resolveLiteralTarget(o out, spec string, cfg config.Config, transport string) (resolvedTarget, error) {
+	switch transport {
+	case "":
+		if ip, ok := tailscaleTargetIP(spec); ok {
+			return tailscaleResolvedTarget(ip, cfg)
+		}
+		return sshLiteralTarget(spec)
+	case transportSSH:
+		return sshLiteralTarget(spec)
+	case transportTailscale:
+		ip, ok := tailscaleTargetIP(spec)
+		if !ok {
+			ip, ok = resolvePeer(hostPartOf(spec))
+		}
+		if !ok {
+			return resolvedTarget{}, configError("target %q is not on the tailnet; cannot force --transport tailscale", spec)
+		}
+		return tailscaleResolvedTarget(ip, cfg)
+	default: // transportAuto
+		sshRT, sshErr := sshLiteralTarget(spec)
+		ip, ok := tailscaleTargetIP(spec)
+		if !ok {
+			ip, _ = resolvePeer(hostPartOf(spec))
+		}
+		if up, upok := tryTailscaleUpgrade(o, ip, cfg); upok {
+			return up, nil
+		}
+		if sshErr != nil {
+			return resolvedTarget{}, sshErr
+		}
+		return sshRT, nil
+	}
+}
+
+// autoResolve attempts a Tailscale upgrade for an alias-resolved target, falling back to
+// the SSH candidate when the upgrade is unavailable. When the alias HAS an SSH identity
+// but resolving it failed (sshErr != nil, e.g. a ProxyJump-only Host) and the upgrade is
+// not possible, it surfaces that SSH error — the same diagnostic the unset default and a
+// forced --transport ssh return — rather than masking it with a tailscale error. Only a
+// tailscale-ONLY alias (no SSH identity) defers to the Tailscale target so the real send
+// surfaces the same hard error a forced --transport tailscale would (e.g. missing token).
+func autoResolve(o out, sshRT resolvedTarget, hasSSH bool, sshErr error, ip string, cfg config.Config) (resolvedTarget, error) {
+	if up, ok := tryTailscaleUpgrade(o, ip, cfg); ok {
+		return up, nil
+	}
+	if hasSSH {
+		if sshErr != nil {
+			return resolvedTarget{}, sshErr
+		}
+		return sshRT, nil
+	}
+	return tailscaleResolvedTarget(ip, cfg)
+}
+
+// sshTargetFromAlias builds the SSH resolvedTarget for a saved alias. The bool reports
+// whether the alias carries an SSH identity at all (false for a tailscale-only alias);
+// the error is a resolution failure for an alias that DOES have one.
+func sshTargetFromAlias(alias config.Alias) (resolvedTarget, bool, error) {
+	if alias.Transport == "tailscale" {
+		return resolvedTarget{}, false, nil
+	}
+	t, terr := sshx.ResolveTarget(aliasSpec(alias))
+	if terr != nil {
+		return resolvedTarget{}, true, resolveErr(terr)
+	}
+	return resolvedTarget{target: t, remoteBinPath: alias.RemoteBinPath, transport: "ssh"}, true, nil
+}
+
+// sshLiteralTarget resolves a literal spec to a Tier-0 SSH target. The remote bin path is
+// unknown for an unpaired literal, so the daemonless push uses a bare `clipbeam ingest`
+// (documented to frequently fail under a minimal non-login PATH; prefer a saved alias).
+func sshLiteralTarget(spec string) (resolvedTarget, error) {
 	t, terr := sshx.ResolveTarget(spec)
 	if terr != nil {
 		return resolvedTarget{}, resolveErr(terr)
 	}
 	return resolvedTarget{target: t, remoteBinPath: "", transport: "ssh"}, nil
+}
+
+// aliasLabel is a human label for an alias in error messages.
+func aliasLabel(a config.Alias) string {
+	if a.Name != "" {
+		return a.Name
+	}
+	if a.SSHHost != "" {
+		return a.SSHHost
+	}
+	return a.SSHConfigAlias
 }
 
 // resolveErr maps a sshx.ResolveTarget error to the unified table (PLAN §8.3). A typed

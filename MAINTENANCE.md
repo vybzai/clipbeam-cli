@@ -20,7 +20,7 @@ Repos:
 
 | Source of truth | Lives in | Propagates to | How |
 |---|---|---|---|
-| **Command surface** (verbs, flags, `--json` shapes, exit codes, channel/cid rules) | `cmd/clipbeam/cli/schema.go` (`commandTable()`, `exitCodeTable()`, `buildSchema()`) | the embedded agent skill | edit `schema.go`, then **regenerate**: `go test ./cmd/clipbeam/cli/ -run TestSkillDoesNotDrift -update` |
+| **Command surface** (verbs, flags, `--json` shapes, exit codes, channel/cid rules) | `cmd/clipbeam/cli/schema.go` (`commandTable()`, `exitCodeTable()`, `buildSchema()`) | the embedded agent skill | edit `schema.go`, then **regenerate**: `CLIPBEAM_REGEN_SKILL=1 go test ./cmd/clipbeam/cli -run TestSkillDoesNotDrift` |
 | **Embedded agent skill** (`SKILL.md` + `AGENTS.md` that `clipbeam install-skill` drops into `~/.claude/skills` and `~/.codex/skills`) | `cmd/clipbeam/cli/skillfs/SKILL.md`, `skillfs/AGENTS.md` | shipped inside the binary | **GENERATED** by `generateSkillMarkdown`/`generateAgentsMarkdown`. **Never hand-edit.** CI gate `TestSkillDoesNotDrift` fails the build on drift. |
 | **Exit codes** (numeric) | `cmd/clipbeam/cli/exit.go` (`ExitOK..ExitRemoteIO`) | `schema.go` `exitCodeTable()`, then docs | keep `exit.go` and `exitCodeTable()` in lockstep, then regenerate the skill |
 | **Schema/wire tags** (`clipbeam.v1`, `envelope-v1`) | `cmd/clipbeam/cli/output.go` (`schemaVersion`, `wireProtocol`) | asserted by `jsonshapes_test.go` | **frozen** — changing either is a wire-contract break |
@@ -35,7 +35,7 @@ that silently go stale.
 ## Propagation rules (when you change X, you MUST also update …)
 
 1. **A command / verb / flag / `--json` shape / per-command exit code**
-   → edit `schema.go` → run `go test ./cmd/clipbeam/cli/ -run TestSkillDoesNotDrift -update`
+   → edit `schema.go` → run `CLIPBEAM_REGEN_SKILL=1 go test ./cmd/clipbeam/cli -run TestSkillDoesNotDrift`
    (regenerates `skillfs/SKILL.md` + `skillfs/AGENTS.md`) → then manually update:
    `README.md` command table · root `AGENTS.md` (repo guide — distinct from the
    generated `skillfs/AGENTS.md`) · `clipbeam-site/llms.txt` Commands list ·
@@ -43,7 +43,7 @@ that silently go stale.
    block. Never hand-edit `skillfs/*`.
 
 2. **An exit code** → edit `exit.go` **and** `schema.go` `exitCodeTable()` in
-   lockstep → regenerate the skill (`-update`) → update the spelled-out exit-code
+   lockstep → regenerate the skill (`CLIPBEAM_REGEN_SKILL=1 go test ./cmd/clipbeam/cli -run TestSkillDoesNotDrift`) → update the spelled-out exit-code
    list in `clipbeam-site/llms.txt` and any `README.md`/`SECURITY.md` mention.
 
 3. **The install method** (brew tap, `install.sh` URL, `go install` path) →

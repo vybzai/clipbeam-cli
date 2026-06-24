@@ -65,7 +65,7 @@ func buildSchema(version string) schemaDoc {
 		},
 		Commands: commandTable(),
 		Channels: channelsDoc{
-			Note: "Two channels: 'agent' (in-memory FIFO inbox + agent-inbox files, drained by recv; never touches the human clipboard) and 'clipboard' (saved to disk + last_path, latest-wins). msg ALWAYS uses agent; send/shot default to clipboard and --agent flips; push uses clipboard. Branch on the PAYLOAD (item:null / path:null), not the exit code: a long-poll timeout is exit 0.",
+			Note: "Two channels: 'agent' (in-memory FIFO inbox + agent-inbox files, drained by recv; never touches the human clipboard) and 'clipboard' (saved to disk + last_path, latest-wins). msg ALWAYS uses agent; send/shot default to clipboard and --agent flips; push uses clipboard. Branch on the PAYLOAD (item:null / path:null), not the exit code: a long-poll timeout is exit 0. Send transport is address-driven by default; --transport auto prefers Tailscale when the peer answers /health and a shared token exists (else falls back to daemonless SSH), while --transport ssh|tailscale force a tier.",
 			Cid:  "Opt-in, agent-channel-only correlation: msg --reply-to <uuid> prepends a leading [clipbeam:cid=<uuid>] token, parsed back into the 'cid' field by recv --json / watch --json. OFF by default; a Swift peer that never emits it round-trips as cid:null.",
 		},
 	}
@@ -94,28 +94,28 @@ func commandTable() []commandDoc {
 	return []commandDoc{
 		{
 			Name: "send", Summary: "Beam a file to the box; prints the remote absolute path on stdout",
-			Args: "<file> [target]", Flags: []string{"--agent"},
+			Args: "<file> [target]", Flags: []string{"--agent", "--transport auto|ssh|tailscale"},
 			Stdout:     "default: {\"ok\":true,\"sentItems\":N} then the remote abs path (no trailing newline); --json: sendResult",
 			ExitCodes:  []int{0, 1, 2, 5, 6, 7, 8, 9},
 			JSONSchema: `{"schema":"clipbeam.v1","ok":true,"sentItems":N,"remotePath":"<abs>|null"}`,
 		},
 		{
 			Name: "shot", Summary: "Capture a screenshot, beam it to the box, print the remote path",
-			Args: "[target]", Flags: []string{"--agent"},
+			Args: "[target]", Flags: []string{"--agent", "--transport auto|ssh|tailscale"},
 			Stdout:     "same as send",
 			ExitCodes:  []int{0, 1, 2, 5, 6, 7, 8, 9},
 			JSONSchema: `{"schema":"clipbeam.v1","ok":true,"sentItems":N,"remotePath":"<abs>|null"}`,
 		},
 		{
 			Name: "msg", Summary: "Beam a text message on the agent channel (ALWAYS agent)",
-			Args: "<text> [target]", Flags: []string{"--reply-to <uuid>"},
+			Args: "<text> [target]", Flags: []string{"--reply-to <uuid>", "--transport auto|ssh|tailscale"},
 			Stdout:     "same as send",
 			ExitCodes:  []int{0, 1, 2, 5, 6, 8, 9},
 			JSONSchema: `{"schema":"clipbeam.v1","ok":true,"sentItems":N,"remotePath":"<abs>|null"}`,
 		},
 		{
 			Name: "push", Summary: "Beam the local clipboard contents to the box (clipboard channel)",
-			Args: "[target]", Flags: nil,
+			Args: "[target]", Flags: []string{"--transport auto|ssh|tailscale"},
 			Stdout:     "same as send",
 			ExitCodes:  []int{0, 1, 2, 5, 6, 7, 8, 9},
 			JSONSchema: `{"schema":"clipbeam.v1","ok":true,"sentItems":N,"remotePath":"<abs>|null"}`,

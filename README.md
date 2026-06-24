@@ -131,6 +131,15 @@ clipbeam watch --json
 | `install-skill` | drop a maintained agent skill into `~/.claude`, `~/.codex`, … |
 | `doctor` / `service` | diagnostics / optional service unit (off by default) |
 
+The send verbs (`send` / `shot` / `msg` / `push`) also accept
+`--transport auto|ssh|tailscale`. The default is **address-driven** (a tailnet
+name/IP routes over Tailscale, `user@host` over SSH). `--transport auto` **prefers
+Tailscale** when the peer is on the tailnet, a shared token exists, *and* its
+`/health` answers — otherwise it falls back to daemonless SSH. `ssh` / `tailscale`
+force a tier. (`auto` only upgrades a box running `--serve tailscale`, which binds a
+tailnet-reachable listener; the default `--serve exec` runs no listener and
+`--serve tcp` binds loopback-only, so `auto` always uses SSH for those.)
+
 Run `clipbeam schema` for the complete machine-readable surface (every command,
 flag, JSON shape, and exit code), or `clipbeam install-skill` to teach the agents
 on a box how to use it.

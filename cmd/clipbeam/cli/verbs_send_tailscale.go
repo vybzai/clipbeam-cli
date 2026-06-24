@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -197,4 +199,105 @@ func senderHostname() string {
 		return h
 	}
 	return "clipbeam"
+}
+
+// healthProbeTimeout bounds the GET /health probe used by `--transport auto` to decide
+// whether a peer is a live Tailscale receiver. It is intentionally SHORT and independent
+// of the 30 s send timeout: a slow/absent receiver must fall back to SSH quickly.
+const healthProbeTimeout = 2 * time.Second
+
+// Test seams for the auto-transport decision: resolving a tailnet IP, loading the shared
+// token, and probing /health go through these vars so a test can inject results without a
+// real tailnet or box (mirrors the newSSHClient seam in verbs_send.go).
+var (
+	resolvePeer = tailscale.Resolve
+	probeHealth = probePeerHealth
+	sendToken   = loadSendToken
+)
+
+// probePeerHealth reports whether a clipbeam receiver at ip:port answers GET /health with
+// ok==true within healthProbeTimeout. It is the liveness gate for an `auto` Tailscale
+// upgrade and is deliberately forgiving: ANY failure (refused, timeout, non-200, ok:false,
+// decode error) returns false so `--transport auto` falls back to SSH rather than
+// erroring. The /health route is open, so the probe is unauthenticated and carries no
+// token (orthogonal to the mandatory /clip token).
+func probePeerHealth(ip string, port uint16) bool {
+	if strings.TrimSpace(ip) == "" {
+		return false
+	}
+	url := "http://" + net.JoinHostPort(ip, portString(port)) + "/health"
+	ctx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	hc := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var h wire.HealthResponse
+	if derr := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&h); derr != nil {
+		return false
+	}
+	return h.OK
+}
+
+// hostPartOf strips a leading user@ and a single trailing :port from a target spec,
+// returning the bare host used to look up a tailnet identity. A literal IPv6 (more than
+// one colon) is left intact.
+func hostPartOf(spec string) string {
+	spec = strings.TrimSpace(spec)
+	if i := strings.LastIndex(spec, "@"); i >= 0 {
+		spec = spec[i+1:]
+	}
+	if strings.Count(spec, ":") == 1 {
+		spec = spec[:strings.IndexByte(spec, ':')]
+	}
+	return spec
+}
+
+// aliasHost returns the host to resolve on the tailnet for a saved SSH alias.
+func aliasHost(a config.Alias) string {
+	if a.SSHHost != "" {
+		return a.SSHHost
+	}
+	return a.SSHConfigAlias
+}
+
+// tryTailscaleUpgrade returns a Tier-1 Tailscale resolvedTarget iff ALL hold: a tailnet
+// 100.x is known (ip), a shared token exists, and the peer's /health answers ok==true. It
+// NEVER returns an error — any unmet condition yields ok=false so the caller falls back to
+// SSH. It emits an o.trace explaining the decision (visible under --verbose). The token is
+// only CHECKED here (via the same loadSendToken the /clip POST uses); the gate is never
+// weakened and the probe sends no token.
+func tryTailscaleUpgrade(o out, ip string, cfg config.Config) (resolvedTarget, bool) {
+	if strings.TrimSpace(ip) == "" {
+		o.trace("auto: target not on the tailnet, using SSH")
+		return resolvedTarget{}, false
+	}
+	if _, err := sendToken(); err != nil {
+		o.trace("auto: no shared token, using SSH")
+		return resolvedTarget{}, false
+	}
+	port := cfg.Port
+	if port == 0 {
+		port = 8787
+	}
+	if !probeHealth(ip, port) {
+		o.trace("auto: peer %s /health not ok, using SSH", ip)
+		return resolvedTarget{}, false
+	}
+	rt, err := tailscaleResolvedTarget(ip, cfg)
+	if err != nil {
+		o.trace("auto: %v, using SSH", err)
+		return resolvedTarget{}, false
+	}
+	o.trace("auto: peer %s healthy, using Tailscale", ip)
+	return rt, true
 }

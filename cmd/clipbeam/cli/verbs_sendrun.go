@@ -10,11 +10,11 @@ import (
 // runMsg implements `clipbeam msg <text> [target]` (PLAN §8.7): ALWAYS the agent
 // channel (kind=text, raw UTF-8). --reply-to <cid> prepends the opt-in
 // [clipbeam:cid=<uuid>] token (agent channel only, §8.6).
-func runMsg(o out, text, target, replyTo string) error {
+func runMsg(o out, text, target, replyTo, transport string) error {
 	if replyTo != "" {
 		text = prependCid(replyTo, text)
 	}
-	rt, err := resolveTarget(target)
+	rt, err := resolveTarget(o, target, transport)
 	if err != nil {
 		return err
 	}
@@ -34,8 +34,8 @@ func runMsg(o out, text, target, replyTo string) error {
 // read the LOCAL clipboard and beam it on the clipboard channel. Reading the local
 // system clipboard is a platform-specific sender concern handled in the SSH/clipboard
 // phase; the call shape (resolve target → dial → frame) is wired here.
-func runPush(o out, target string) error {
-	rt, err := resolveTarget(target)
+func runPush(o out, target, transport string) error {
+	rt, err := resolveTarget(o, target, transport)
 	if err != nil {
 		return err
 	}
@@ -53,13 +53,13 @@ func runPush(o out, target string) error {
 // runSend implements `clipbeam send <file> [target] [--agent]` (PLAN §8.7): a file
 // goes to the clipboard channel by default; --agent flips to the agent inbox. The
 // remote saved path is relayed to stdout (symmetry with `last`).
-func runSend(o out, file, target string, agent bool) error {
+func runSend(o out, file, target string, agent bool, transport string) error {
 	if file != "-" {
 		if _, err := os.Stat(file); err != nil {
 			return configError("send: cannot read %q: %v", file, err)
 		}
 	}
-	rt, err := resolveTarget(target)
+	rt, err := resolveTarget(o, target, transport)
 	if err != nil {
 		return err
 	}
@@ -77,8 +77,8 @@ func runSend(o out, file, target string, agent bool) error {
 // runShot implements `clipbeam shot [target] [--agent]` (PLAN §8.7): capture a
 // screenshot, beam the PNG (clipboard channel by default; --agent flips). Capture is a
 // platform-specific concern handled in the screenshot phase; the call shape is wired.
-func runShot(o out, target string, agent bool) error {
-	rt, err := resolveTarget(target)
+func runShot(o out, target string, agent bool, transport string) error {
+	rt, err := resolveTarget(o, target, transport)
 	if err != nil {
 		return err
 	}

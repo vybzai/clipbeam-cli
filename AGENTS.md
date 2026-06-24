@@ -10,6 +10,11 @@ content, and agent messages from a laptop into a headless box you are SSH'd into
 landing each payload on the box's disk and printing its absolute path. It speaks
 the frozen **Envelope v1** wire protocol byte-for-behavior (see `PROTOCOL.md`).
 
+Send transport is address-driven by default; the send verbs also take
+`--transport auto|ssh|tailscale` (`auto` prefers Tailscale when the peer is on the
+tailnet, a token exists, and its `/health` answers, else falls back to SSH). This is
+client-side selection only — no wire change. Run `clipbeam schema` for the surface.
+
 ## Build / test / lint
 
 ```sh
