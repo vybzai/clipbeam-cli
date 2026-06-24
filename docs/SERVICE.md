@@ -2,7 +2,7 @@
 
 ClipBeam runs **daemonless by default** (the SSH-exec push path needs no running
 process and no open port). A long-lived receiver is opt-in and **never installed
-by `curl|sh`, Homebrew, or `clipbeam setup`** (PLAN §9.7).
+by `curl|sh`, Homebrew, or `clipbeam setup`**.
 
 Manage the unit with the CLI; it writes the platform-native unit file for you:
 
@@ -38,11 +38,11 @@ you are logged out.
 
 `clipbeam service install` writes a LaunchAgent under `~/Library/LaunchAgents`
 running `clipbeam serve`. The label and the Keychain service both use the frozen
-identifier **`com.sani.clipbeam`** (PLAN §9.7, §10.2) — note this is the brand
+identifier **`com.sani.clipbeam`** — note this is the brand
 identifier, not the binary name. The agent binds a non-8787 port or a unix
-socket with the token required (PLAN §6.3); if `ClipBeam.app` is already running,
+socket with the token required; if `ClipBeam.app` is already running,
 the daemon detects port-in-use on bind and exits with a clear diagnostic rather
-than fighting the app for `~/.clipbeam` state (PLAN §7.6).
+than fighting the app for `~/.clipbeam` state.
 
 ## When you do NOT need a service
 

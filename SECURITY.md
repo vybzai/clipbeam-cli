@@ -20,7 +20,7 @@ vulnerability"). Please do **not** open a public issue for a security problem.
 
 Security fixes target the **latest released minor version**. Older versions are
 patched only at the maintainers' discretion. Always run the latest release
-(re-run the installer, or `brew upgrade` once the Homebrew tap is live).
+(re-run the installer, or `brew upgrade`).
 
 ## Threat model (per transport tier)
 
