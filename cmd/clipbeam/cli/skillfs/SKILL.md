@@ -10,7 +10,7 @@ description: Beam a file, screenshot, or text message from your laptop into a he
 Run the SEND verbs on your laptop (they drive the remote box over SSH). Run the RECEIVE verbs on the box itself (they read what was beamed to it via the local `clipbeam serve` daemon).
 
 ## Two channels (important)
-Two channels: 'agent' (in-memory FIFO inbox + agent-inbox files, drained by recv; never touches the human clipboard) and 'clipboard' (saved to disk + last_path, latest-wins). msg ALWAYS uses agent; send/shot default to clipboard and --agent flips; push uses clipboard. Branch on the PAYLOAD (item:null / path:null), not the exit code: a long-poll timeout is exit 0.
+Two channels: 'agent' (in-memory FIFO inbox + agent-inbox files, drained by recv; never touches the human clipboard) and 'clipboard' (saved to disk + last_path, latest-wins). msg ALWAYS uses agent; send/shot default to clipboard and --agent flips; push uses clipboard. Branch on the PAYLOAD (item:null / path:null), not the exit code: a long-poll timeout is exit 0. Send transport is address-driven by default; --transport auto prefers Tailscale when the peer answers /health and a shared token exists (else falls back to daemonless SSH), while --transport ssh|tailscale force a tier.
 
 - **agent channel** — lands ONLY in the box's agent-inbox (files, mode 600) or an in-memory FIFO (text). It does NOT touch the human's clipboard. Drained with `clipbeam recv`. This is the channel for agent↔agent comms.
 - **clipboard channel** (default for `send`/`shot`/`push`) — saved to the box's save dir and recorded as `last_path`; `clipbeam last`/`wait` surface it.

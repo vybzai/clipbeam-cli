@@ -11,15 +11,17 @@ import "github.com/spf13/cobra"
 
 func newSendCmd() *cobra.Command {
 	var agent bool
+	var transport string
 	cmd := &cobra.Command{
 		Use:   "send <file> [target]",
 		Short: "Beam a file to the box; prints the remote absolute path on stdout",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSend(newOut(cmd), args[0], targetArg(args, 1), agent)
+			return runSend(newOut(cmd), args[0], targetArg(args, 1), agent, transport)
 		},
 	}
 	cmd.Flags().BoolVar(&agent, "agent", false, "send on the agent channel instead of clipboard")
+	cmd.Flags().StringVar(&transport, "transport", "", "auto | ssh | tailscale (default: address-driven)")
 	return cmd
 }
 
@@ -27,15 +29,17 @@ func newSendCmd() *cobra.Command {
 
 func newShotCmd() *cobra.Command {
 	var agent bool
+	var transport string
 	cmd := &cobra.Command{
 		Use:   "shot [target]",
 		Short: "Capture a screenshot, beam it to the box, print the remote path",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runShot(newOut(cmd), targetArg(args, 0), agent)
+			return runShot(newOut(cmd), targetArg(args, 0), agent, transport)
 		},
 	}
 	cmd.Flags().BoolVar(&agent, "agent", false, "send on the agent channel instead of clipboard")
+	cmd.Flags().StringVar(&transport, "transport", "", "auto | ssh | tailscale (default: address-driven)")
 	return cmd
 }
 
@@ -43,29 +47,34 @@ func newShotCmd() *cobra.Command {
 
 func newMsgCmd() *cobra.Command {
 	var replyTo string
+	var transport string
 	cmd := &cobra.Command{
 		Use:   "msg <text> [target]",
 		Short: "Beam a text message on the agent channel",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMsg(newOut(cmd), args[0], targetArg(args, 1), replyTo)
+			return runMsg(newOut(cmd), args[0], targetArg(args, 1), replyTo, transport)
 		},
 	}
 	cmd.Flags().StringVar(&replyTo, "reply-to", "", "prepend an opt-in [clipbeam:cid=<uuid>] reply token (agent channel only)")
+	cmd.Flags().StringVar(&transport, "transport", "", "auto | ssh | tailscale (default: address-driven)")
 	return cmd
 }
 
 // --- push (PLAN §8.7): bare POST /push, reads local clipboard ---
 
 func newPushCmd() *cobra.Command {
-	return &cobra.Command{
+	var transport string
+	cmd := &cobra.Command{
 		Use:   "push [target]",
 		Short: "Beam the local clipboard contents to the box",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPush(newOut(cmd), targetArg(args, 0))
+			return runPush(newOut(cmd), targetArg(args, 0), transport)
 		},
 	}
+	cmd.Flags().StringVar(&transport, "transport", "", "auto | ssh | tailscale (default: address-driven)")
+	return cmd
 }
 
 // --- last (PLAN §8.1): bare absolute path, NO trailing newline ---

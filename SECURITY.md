@@ -43,6 +43,14 @@ needed, binding a **0600 unix socket** rather than loopback TCP. The token stays
 required on any TCP bind. `--listen tcp` on a multi-user box reopens this risk and is
 loudly documented at the flag.
 
+**`--transport auto` is client-side transport *selection* only — it changes no
+security property.** It prefers Tier-1 Tailscale when (a) the peer is on the tailnet,
+(b) a shared token is present locally, and (c) the peer's open `/health` answers — and
+otherwise falls back to Tier-0 SSH. The mandatory `X-ClipBeam-Token` on `/clip` is
+unchanged (auto checks the same token locally *before* upgrading and never sends
+unauthenticated; with no token it silently downgrades to SSH). The `/health` liveness
+probe is unauthenticated by design and carries no token. Envelope v1 is untouched.
+
 ## Host-key trust (TOFU, explicit-flag)
 
 `clipbeam` uses in-process SSH with `golang.org/x/crypto/ssh`. Host keys are verified
