@@ -11,8 +11,8 @@ and update every listed endpoint in the same PR. No partial updates.**
 
 Repos:
 - **CLI** — `vybzai/clipbeam-cli` (this repo)
-- **Site** — `vybzai/clipbeam-site` (the deployed landing page → Vercel project
-  `clipbeam-site`, `https://clipbeam-site.vercel.app`)
+- **Site** — `vybzai/clipbeam-site` (the **one** canonical landing page → Vercel
+  project `clipbeam-site`, `https://clipbeam-site.vercel.app`)
 
 ---
 
@@ -39,9 +39,8 @@ that silently go stale.
    (regenerates `skillfs/SKILL.md` + `skillfs/AGENTS.md`) → then manually update:
    `README.md` command table · root `AGENTS.md` (repo guide — distinct from the
    generated `skillfs/AGENTS.md`) · `clipbeam-site/llms.txt` Commands list ·
-   `clipbeam-site/index.html` feature copy **and** the `<template id="llm-prompt">`
-   block · `site/index.html` (the CLI repo's own landing page — see note). Never
-   hand-edit `skillfs/*`.
+   `clipbeam-site/index.html` feature copy **and** its `<template id="llm-prompt">`
+   block. Never hand-edit `skillfs/*`.
 
 2. **An exit code** → edit `exit.go` **and** `schema.go` `exitCodeTable()` in
    lockstep → regenerate the skill (`-update`) → update the spelled-out exit-code
@@ -50,22 +49,21 @@ that silently go stale.
 3. **The install method** (brew tap, `install.sh` URL, `go install` path) →
    update `install.sh` and/or `.goreleaser.yaml` → then every hardcoded copy:
    `README.md` Install · `clipbeam-site/llms.txt` Install · `clipbeam-site/index.html`
-   (`#i-brew`, `#i-brew-2`, `#i-curl`) **and** its `<template id="llm-prompt">` ·
-   `site/index.html`. Keep `.goreleaser` `name_template` byte-compatible with
-   `install.sh`'s asset-name derivation.
+   (`#i-brew`, `#i-brew-2`, `#i-curl`) **and** its `<template id="llm-prompt">`.
+   Keep `.goreleaser` `name_template` byte-compatible with `install.sh`'s
+   asset-name derivation.
 
 4. **Transports / tiers** (SSH/Tailscale, listen modes, token storage) →
    `PROTOCOL.md` and/or `SECURITY.md` and `docs/SERVICE.md` → then sync the
    transport prose in `README.md`, `clipbeam-site/llms.txt` (Security/Protocol),
-   `clipbeam-site/index.html`, and `site/index.html`. A **true** wire change also
-   touches `internal/wire` + `testdata/interop` and bumps `wireProtocol` — but
-   Envelope v1 is frozen, so this should be rare and deliberate.
+   and `clipbeam-site/index.html`. A **true** wire change also touches
+   `internal/wire` + `testdata/interop` and bumps `wireProtocol` — but Envelope
+   v1 is frozen, so this should be rare and deliberate.
 
 5. **`install-skill` itself** (targets, flags, default dirs) → `installskill.go`
    → `README.md` install-skill row · `clipbeam-site/llms.txt` Commands +
-   "Make your agent skill-aware" section · the install-skill step in **both**
-   copy-for-LLM blocks (`clipbeam-site/index.html` `<template id="llm-prompt">`
-   and `site/index.html` if present).
+   "Make your agent skill-aware" section · the install-skill step in the
+   `clipbeam-site/index.html` `<template id="llm-prompt">` copy-for-LLM block.
 
 6. **A release / version bump** → tag only (ldflags inject `main.version`); the
    only manual edit is `CHANGELOG.md`. The embedded skill deliberately omits the
@@ -73,8 +71,7 @@ that silently go stale.
 
 7. **Tagline / positioning / OG branding** → `clipbeam-site/index.html`
    `meta`+`og:`+`twitter:` tags → regenerate `og.png` from `og.svg` →
-   `clipbeam-site/llms.txt` summary line → `README.md` lede → `site/index.html`
-   title/description.
+   `clipbeam-site/llms.txt` summary line → `README.md` lede.
 
 ---
 
@@ -84,8 +81,8 @@ that silently go stale.
       embedded skill matches `clipbeam schema`)
 - [ ] `golangci-lint run`, `goreleaser check`, `shellcheck --shell=sh install.sh`
 - [ ] Walked every propagation rule touched by this change; all mirrors updated
-- [ ] `README.md`, `clipbeam-site/llms.txt`, and both `index.html` copy-for-LLM
-      blocks agree on the verb list and install methods
+- [ ] `README.md`, `clipbeam-site/llms.txt`, and the `index.html` copy-for-LLM
+      block agree on the verb list and install methods
 - [ ] `CHANGELOG.md` updated; tag pushed
 - [ ] Site redeployed: `cd ../clipbeam-site && vercel --prod --yes` (and
       `git push` both repos)
@@ -94,10 +91,9 @@ that silently go stale.
 
 ## Notes
 
-- **`site/index.html` is a second landing page that lives inside THIS repo**,
-  separate from the deployed `clipbeam-site` repo. It silently duplicates verbs,
-  install commands, and meta. It is an easy-to-forget sync target — keep it in
-  step, or retire it if it is no longer wanted (it is not the deployed site).
+- There is **one** canonical website: the `clipbeam-site` repo. (An older
+  duplicate landing page that used to live in this repo at `site/index.html` was
+  retired — don't reintroduce a second one.)
 - The polished **macOS app is a separate (private) tier** with its own parallel
   agent skill; keep public positioning consistent with "the CLI is open source;
   the macOS app is a separate tier" but do not mirror app internals here.
